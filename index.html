@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>NEON STRIKE — Online Arena</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090f1b;color:#fff;font-family:system-ui,Arial;touch-action:none}
+#game{display:block;width:100%;height:100%}#hud{position:fixed;inset:0;pointer-events:none}
+.panel{background:#081321bb;border:1px solid #6ee7ff55;border-radius:12px;padding:8px 12px;backdrop-filter:blur(6px);font-size:13px}
+#top{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px}
+#message{position:absolute;top:58px;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:25px;color:#b9f7ff;text-shadow:0 0 8px #00d9ff}
+#controls{position:absolute;bottom:18px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:end;pointer-events:none}
+#stick{width:122px;height:122px;border:2px solid #b9f7ff88;border-radius:50%;background:#17354b88;position:relative;pointer-events:auto}
+#nub{position:absolute;width:48px;height:48px;border-radius:50%;background:#72e8ffbb;border:2px solid white;left:35px;top:35px}
+#fire{width:88px;height:88px;border-radius:50%;border:2px solid #fff;background:#ff4f78cc;color:white;font-weight:800;font-size:16px;pointer-events:auto}
+#hint{position:absolute;bottom:150px;left:50%;transform:translateX(-50%);font-size:11px;color:#d7faff;background:#071522aa;padding:5px 10px;border-radius:8px;white-space:nowrap}
+#join{position:fixed;inset:0;background:linear-gradient(135deg,#081321ee,#101c35ee);display:grid;place-items:center;z-index:5}
+#card{width:min(90vw,390px);padding:24px;border:1px solid #69eaff66;border-radius:20px;background:#0b1a2c;box-shadow:0 0 50px #00c8ff22;text-align:center}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid #5edfff66;background:#071321;color:white;margin:7px 0;font-size:16px}
+button{cursor:pointer}
+#start{width:100%;padding:13px;border:0;border-radius:10px;background:#20c9e8;color:#03121c;font-size:17px;font-weight:900;margin-top:8px}
+.small{font-size:12px;color:#a9c7d8;line-height:1.6}
+@media(min-width:800px){#controls{display:none}#hint{bottom:20px}}
+</style></head>
+<body>
+<div id="join"><div id="card">
+<div style="font-size:12px;color:#73eaff;letter-spacing:3px">NEON STRIKE</div>
+<h1 style="margin:8px 0">ساحة النيون</h1>
+<p>لعبة تصويب أركيد ثلاثية الأبعاد — العب مع أصدقائك</p>
+<input id="name" maxlength="14" placeholder="اسم اللاعب" value="Player">
+<input id="room" maxlength="18" placeholder="اسم الغرفة" value="room1">
+<button id="start">دخول المباراة</button>
+<p class="small">نسخة أولية: حركة منظور أول، كرات طاقة خيالية، وغرفة أونلاين حتى 20 لاعبًا عند تشغيل السيرفر.</p>
+<div class="small" id="connect">حالة الاتصال: غير متصل</div>
+</div></div>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div id="top"><div class="panel">NEON STRIKE · <span id="roomlabel">room1</span></div><div class="panel">اللاعبون: <b id="count">1/20</b> · النقاط: <b id="score">0</b></div></div>
+ <div id="message" class="panel">اجمع النقاط بلمس الخصوم بكرات الطاقة</div><div id="cross">＋</div>
+ <div id="hint">حرّك العصا للمشي · اسحب الشاشة لتغيير الاتجاه · اضغط إطلاق</div>
+ <div id="controls"><div id="stick"><div id="nub"></div></div><button id="fire">إطلاق</button></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const canvas=document.querySelector('#game'), scene=new THREE.Scene(); scene.background=new THREE.Color(0x091321);scene.fog=new THREE.Fog(0x091321,18,65);
+const camera=new THREE.PerspectiveCamera(76,innerWidth/innerHeight,.1,100);camera.position.set(0,1.7,7);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);
+scene.add(new THREE.HemisphereLight(0xa6efff,0x18233c,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);sun.position.set(5,12,7);scene.add(sun);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(70,70),new THREE.MeshStandardMaterial({color:0x17283a,roughness:.9}));floor.rotation.x=-Math.PI/2;floor.position.y=0;scene.add(floor);
+const grid=new THREE.GridHelper(70,35,0x1c7890,0x294357);grid.position.y=.015;scene.add(grid);
+const mats=[0x17465b,0x253b62,0x3a315f,0x1e5360].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.75}));
+for(let i=0;i<30;i++){let x=(Math.random()-.5)*52,z=(Math.random()-.5)*52;if(Math.hypot(x,z)<7)continue;let h=2+Math.random()*7,w=2+Math.random()*3;let b=new THREE.Mesh(new THREE.BoxGeometry(w,h,w),mats[i%4]);b.position.set(x,h/2,z);scene.add(b);let edge=new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry),new THREE.LineBasicMaterial({color:0x46dfff,transparent:true,opacity:.35}));edge.position.copy(b.position);scene.add(edge);}
+const arena=new THREE.Mesh(new THREE.BoxGeometry(58,.5,.5),new THREE.MeshStandardMaterial({color:0x1b7186,emissive:0x063344}));arena.position.set(0,.25,-29);scene.add(arena);
+const players=new Map(), orbs=[];let socket=null,myId=null,score=0,yaw=0,pitch=0,moveX=0,moveY=0, firing=false,lastShot=0;
+const matPlayer=new THREE.MeshStandardMaterial({color:0xffc45c,emissive:0x533000});
+function makePlayer(id,name){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.85,4,8),id===myId?new THREE.MeshStandardMaterial({color:0x46e8ff}):matPlayer);body.position.y=1;g.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.24,12,10),new THREE.MeshStandardMaterial({color:0xffd7b0}));head.position.y=1.72;g.add(head);const ring=new THREE.Mesh(new THREE.TorusGeometry(.48,.035,6,24),new THREE.MeshBasicMaterial({color:0x55eaff}));ring.rotation.x=Math.PI/2;ring.position.y=.12;g.add(ring);scene.add(g);return {group:g,name};}
+function addOrb(x,y,z,dx,dz,owner){const m=new THREE.Mesh(new THREE.SphereGeometry(.13,10,8),new THREE.MeshBasicMaterial({color:0x55f2ff}));m.position.set(x,y,z);scene.add(m);orbs.push({mesh:m,dx,dz,owner,life:1.7});}
+function updatePlayers(list){const ids=new Set(list.map(p=>p.id));for(const [id,p] of players)if(!ids.has(id)){scene.remove(p.group);players.delete(id);}for(const data of list){let p=players.get(data.id);if(!p){p=makePlayer(data.id,data.name);players.set(data.id,p);}p.group.position.set(data.x,0,data.z);p.group.rotation.y=data.yaw||0;}}
+function connect(){const n=document.querySelector('#name').value.trim()||'Player',r=document.querySelector('#room').value.trim()||'room1';document.querySelector('#roomlabel').textContent=r;
+ if(!window.io){document.querySelector('#connect').textContent='تعذر تحميل اتصال الأونلاين. شغّل السيرفر أولاً.';return;}
+ socket=io();socket.on('connect',()=>{myId=socket.id;document.querySelector('#connect').textContent='متصل بالسيرفر ✓';socket.emit('join',{name:n,room:r});});
+ socket.on('state',d=>{updatePlayers(d.players);document.querySelector('#count').textContent=d.players.length+'/20';});
+ socket.on('hit',d=>{if(d.target===myId){document.querySelector('#message').textContent='تم إصابتك!';setTimeout(()=>document.querySelector('#message').textContent='اجمع النقاط بلمس الخصوم بكرات الطاقة',900);}if(d.owner===myId){score++;document.querySelector('#score').textContent=score;}});
+ socket.on('disconnect',()=>document.querySelector('#connect').textContent='انقطع الاتصال');
+}
+document.querySelector('#start').onclick=()=>{document.querySelector('#join').style.display='none';connect();};
+function sendMove(){if(socket?.connected)socket.emit('move',{x:camera.position.x,z:camera.position.z,yaw});}
+function shoot(){let now=performance.now();if(now-lastShot<320)return;lastShot=now;let dx=-Math.sin(yaw),dz=-Math.cos(yaw);addOrb(camera.position.x,1.55,camera.position.z,dx,dz,myId);if(socket?.connected)socket.emit('shoot',{x:camera.position.x,y:1.55,z:camera.position.z,dx,dz});}
+const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');let stickOn=false,stickId=null;
+stick.addEventListener('pointerdown',e=>{stickOn=true;stickId=e.pointerId;stick.setPointerCapture(stickId);setStick(e);});
+stick.addEventListener('pointermove',e=>{if(stickOn&&e.pointerId===stickId)setStick(e);});
+function setStick(e){let r=stick.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,l=Math.hypot(x,y),k=Math.min(1,48/Math.max(1,l));moveX=x*k/48;moveY=y*k/48;nub.style.transform=`translate(${x*k}px,${y*k}px)`;}
+function endStick(){stickOn=false;moveX=moveY=0;nub.style.transform='translate(0,0)';}
+stick.addEventListener('pointerup',endStick);stick.addEventListener('pointercancel',endStick);
+document.querySelector('#fire').addEventListener('pointerdown',e=>{e.preventDefault();firing=true;shoot();});document.querySelector('#fire').addEventListener('pointerup',()=>firing=false);document.querySelector('#fire').addEventListener('pointercancel',()=>firing=false);
+let lookId=null,lastX=0,lastY=0;canvas.addEventListener('pointerdown',e=>{if(e.clientY<innerHeight-160){lookId=e.pointerId;lastX=e.clientX;lastY=e.clientY;canvas.setPointerCapture(lookId);}});
+canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookId){yaw-=(e.clientX-lastX)*.006;pitch=Math.max(-.65,Math.min(.65,pitch-(e.clientY-lastY)*.004));lastX=e.clientX;lastY=e.clientY;}});
+canvas.addEventListener('pointerup',()=>lookId=null);
+addEventListener('keydown',e=>{if(e.code==='Space')shoot();});
+let keys={};addEventListener('keydown',e=>keys[e.code]=true);addEventListener('keyup',e=>keys[e.code]=false);
+let last=performance.now();function loop(t){requestAnimationFrame(loop);let dt=Math.min(.04,(t-last)/1000);last=t;
+ let forward=moveY,side=moveX;if(keys.KeyW)forward=-1;if(keys.KeyS)forward=1;if(keys.KeyA)side=-1;if(keys.KeyD)side=1;
+ let speed=7,fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);
+ camera.position.x+=((fx*(-forward)+rx*side)*speed*dt);camera.position.z+=((fz*(-forward)+rz*side)*speed*dt);
+ camera.position.x=Math.max(-27,Math.min(27,camera.position.x));camera.position.z=Math.max(-27,Math.min(27,camera.position.z));
+ camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+ if(firing)shoot();if(t%80<17)sendMove();
+ for(let i=orbs.length-1;i>=0;i--){let o=orbs[i];o.mesh.position.x+=o.dx*19*dt;o.mesh.position.z+=o.dz*19*dt;o.life-=dt;if(o.life<=0){scene.remove(o.mesh);orbs.splice(i,1);}}
+ renderer.render(scene,camera);
+}requestAnimationFrame(loop);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script></body></html>
